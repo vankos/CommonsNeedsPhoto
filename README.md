@@ -62,7 +62,9 @@ flows are implemented — there are no Explore/Bookmarks/Contributions tabs.
 * **Real Commons upload, in 512 KB chunks.** The upload uses the MediaWiki API directly:
   `action=query&meta=tokens&type=csrf` → `action=upload&stash=1&ignorewarnings=1` for every
   512 KB chunk → `action=upload` with the returned `filekey` to publish the finished stash and a
-  `{{Information}}` / `{{Location}}` / `{{self|cc-by-sa-4.0}}` wikitext page. The `filekey` and
+  `{{Information}}` / `{{Location}}` / `{{self|cc-by-sa-4.0}}` wikitext page, with the
+  `{{On Wikidata|Q…}}` banner after the Information block (never inside `|description=`) and
+  `{{subst:unc}}` when no category is given. The `filekey` and
   the accepted byte offset are saved after every chunk, so a retry continues the stash instead
   of starting from zero. The file name is checked against Commons and a random suffix is
   appended if it already exists, so files are not overwritten. After the upload the app adds the

@@ -6,7 +6,11 @@ import java.time.format.DateTimeFormatter
 
 /**
  * Builds the wikitext of a Commons file page. The layout follows the
- * {{Information}} template used by the original Commons Android app.
+ * {{Information}} template used by the original Commons Android app, with one
+ * deliberate difference: {{On Wikidata}} is placed after the Information block,
+ * not inside its description parameter. Inside the parameter the template's
+ * message box (and the TemplateStyles CSS that comes with it) becomes part of
+ * the Description field, which the Commons Android app then shows raw.
  */
 object WikitextBuilder {
 
@@ -21,17 +25,20 @@ object WikitextBuilder {
         appVersion: String,
         date: LocalDate = LocalDate.now(),
     ): String {
-        val safeDescription = sanitizeInline(description).ifBlank { place.label }
+        val safeDescription = sanitizeInline(description)
+            .ifBlank { sanitizeInline(place.label) }
         val safeAuthor = sanitizeInline(author).ifBlank { "Unknown" }
         val builder = StringBuilder()
         builder.appendLine("== {{int:filedesc}} ==")
         builder.appendLine("{{Information")
         builder.appendLine("|description=$safeDescription")
-        builder.appendLine("{{ on Wikidata|${place.qid}}}")
         builder.appendLine("|source={{own}}")
         builder.appendLine("|author=[[User:$safeAuthor|$safeAuthor]]")
         builder.appendLine("|date=${date.format(dateFormatter)}")
         builder.appendLine("}}")
+        // Outside {{Information}} on purpose: a template on the description
+        // line would become part of the description parameter.
+        builder.appendLine("{{On Wikidata|${place.qid}}}")
         builder.appendLine()
         builder.appendLine("{{Location|${place.latitude}|${place.longitude}}}")
         builder.appendLine()

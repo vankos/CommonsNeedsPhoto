@@ -22,6 +22,7 @@
     <string name="nearby_error">Не удалось загрузить места: %1$s</string>
     <string name="search_this_area">Искать здесь</string>
     <string name="my_location">Моё местоположение</string>
+    <string name="north_up">Север сверху</string>
     <string name="refresh">Обновить</string>
     <string name="retry">Повторить</string>
     <string name="map_attribution">© Участники OpenStreetMap</string>

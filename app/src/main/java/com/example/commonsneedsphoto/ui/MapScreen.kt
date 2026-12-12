@@ -47,6 +47,7 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -58,12 +59,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -107,6 +111,10 @@ fun MapScreen(viewModel: MainViewModel) {
     var permissionForLocateOnly by rememberSaveable { mutableStateOf(false) }
     var showAccountDialog by remember { mutableStateOf(false) }
     var showSettings by rememberSaveable { mutableStateOf(false) }
+    // The compass button and the map view share this orientation; the command
+    // counter asks the map to animate back to north-up.
+    var mapOrientation by rememberSaveable { mutableFloatStateOf(0f) }
+    var northUpRequest by remember { mutableIntStateOf(0) }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
@@ -181,27 +189,45 @@ fun MapScreen(viewModel: MainViewModel) {
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
         floatingActionButton = {
-            FloatingActionButton(
-                onClick = {
-                    if (hasLocationPermission) {
-                        // Recentre without touching the zoom the user has chosen.
-                        viewModel.locate(searchAfter = false, keepZoom = true)
-                    } else {
-                        permissionForLocateOnly = true
-                        permissionLauncher.launch(
-                            arrayOf(
-                                Manifest.permission.ACCESS_FINE_LOCATION,
-                                Manifest.permission.ACCESS_COARSE_LOCATION,
-                            ),
+            Column(
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                if (mapOrientation != 0f) {
+                    SmallFloatingActionButton(
+                        onClick = { northUpRequest++ },
+                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_compass),
+                            contentDescription = stringResource(R.string.north_up),
+                            // Point the needle where north is on the turned map.
+                            modifier = Modifier.rotate(mapOrientation),
                         )
                     }
-                },
-                containerColor = MaterialTheme.colorScheme.primaryContainer,
-            ) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_my_location),
-                    contentDescription = stringResource(R.string.my_location),
-                )
+                }
+                FloatingActionButton(
+                    onClick = {
+                        if (hasLocationPermission) {
+                            // Recentre without touching the zoom the user has chosen.
+                            viewModel.locate(searchAfter = false, keepZoom = true)
+                        } else {
+                            permissionForLocateOnly = true
+                            permissionLauncher.launch(
+                                arrayOf(
+                                    Manifest.permission.ACCESS_FINE_LOCATION,
+                                    Manifest.permission.ACCESS_COARSE_LOCATION,
+                                ),
+                            )
+                        }
+                    },
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_my_location),
+                        contentDescription = stringResource(R.string.my_location),
+                    )
+                }
             }
         },
     ) { padding ->
@@ -212,12 +238,15 @@ fun MapScreen(viewModel: MainViewModel) {
         ) {
             NearbyMap(
                 initialCenter = remember { state.mapCenter },
+                initialOrientation = mapOrientation,
+                northUpRequest = northUpRequest,
                 places = state.places,
                 mapTarget = state.mapTarget,
                 hasLocationPermission = hasLocationPermission,
                 onMapMoved = viewModel::onMapMoved,
                 onPlaceTap = viewModel::onPlaceSelected,
                 onClusterTap = viewModel::showCluster,
+                onMapOrientationChanged = { mapOrientation = it },
             )
 
             if (state.isLoading) {
@@ -576,24 +605,31 @@ private fun ClusterPlaceRow(
 @Composable
 private fun NearbyMap(
     initialCenter: LatLon,
+    initialOrientation: Float,
+    northUpRequest: Int,
     places: List<NearbyPlace>,
     mapTarget: MapTarget?,
     hasLocationPermission: Boolean,
     onMapMoved: (LatLon, Double) -> Unit,
     onPlaceTap: (NearbyPlace) -> Unit,
     onClusterTap: (List<NearbyPlace>) -> Unit,
+    onMapOrientationChanged: (Float) -> Unit,
 ) {
     val holder = remember { OsmMapHolder() }
     val lifecycleOwner = LocalLifecycleOwner.current
 
     AndroidView(
         factory = { context ->
-            MapView(context).apply {
+            RotatingMapView(context).apply {
                 setTileSource(TileSourceFactory.MAPNIK)
                 setMultiTouchControls(true)
                 zoomController.setVisibility(CustomZoomButtonsController.Visibility.NEVER)
                 controller.setZoom(13.0)
                 controller.setCenter(GeoPoint(initialCenter.latitude, initialCenter.longitude))
+                // Restore a saved rotation before callbacks are attached, so the
+                // restore is not mistaken for a gesture.
+                setMapOrientation(initialOrientation)
+                val map = this
                 val markers = NearbyMarkersOverlay(
                     context = context,
                     onPlaceTap = onPlaceTap,
@@ -602,7 +638,17 @@ private fun NearbyMap(
                 overlays.add(markers)
                 overlays.add(CopyrightOverlay(context))
                 holder.mapView = this
+                holder.lastNorthUpRequest = northUpRequest
                 holder.markers = markers
+                val reportViewport = {
+                    val center = map.mapCenter
+                    onMapMoved(
+                        LatLon(center.latitude, center.longitude),
+                        viewportRadiusKm(map),
+                    )
+                }
+                onOrientationChanged = { degrees -> onMapOrientationChanged(degrees) }
+                onOrientationSettled = { reportViewport() }
                 holder.lifecycleObserver = LifecycleEventObserver { _, event ->
                     when (event) {
                         Lifecycle.Event.ON_RESUME -> onResume()
@@ -621,15 +667,6 @@ private fun NearbyMap(
                             override fun onZoom(event: ZoomEvent?): Boolean {
                                 reportViewport()
                                 return false
-                            }
-
-                            private fun reportViewport() {
-                                val map = holder.mapView ?: return
-                                val center = map.mapCenter
-                                onMapMoved(
-                                    LatLon(center.latitude, center.longitude),
-                                    viewportRadiusKm(map),
-                                )
                             }
                         },
                         VIEWPORT_DEBOUNCE_MS,
@@ -669,6 +706,11 @@ private fun NearbyMap(
                     MAP_ANIMATION_MS,
                 )
             }
+
+            if (northUpRequest != holder.lastNorthUpRequest) {
+                holder.lastNorthUpRequest = northUpRequest
+                mapView.animateToNorthUp()
+            }
         },
         modifier = Modifier.fillMaxSize(),
     )
@@ -705,6 +747,7 @@ private class OsmMapHolder {
     var myLocation: MyLocationNewOverlay? = null
     var lifecycleObserver: LifecycleEventObserver? = null
     var lastTargetId = -1L
+    var lastNorthUpRequest = 0
 }
 
 private const val VIEWPORT_DEBOUNCE_MS = 400L

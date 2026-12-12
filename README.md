@@ -23,7 +23,9 @@ flows are implemented — there are no Explore/Bookmarks/Contributions tabs.
   searched centre. The **My location** button only recentres the map at the zoom level you have
   chosen — it does not reload places; tap **Search this area** (or the refresh icon) when you want
   fresh data. The next query radius is derived from the current viewport (centre to the
-  north-east corner, clamped to 0.5–30 km).
+  north-east corner, clamped to 0.5–30 km). A two-finger twist rotates the map; while it is
+  turned, a compass button appears above the location button; its needle points north, and
+  tapping it returns the map to north-up.
 * **Saved points between restarts.** The result of the last successful search is stored on the
   device with its centre and radius. Opening the app again shows the same points immediately and
   does not query Wikidata while the saved points are less than a day old; after a day the app

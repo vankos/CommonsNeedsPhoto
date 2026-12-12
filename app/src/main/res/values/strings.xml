@@ -18,6 +18,7 @@
     <string name="nearby_error">Could not load places: %1$s</string>
     <string name="search_this_area">Search this area</string>
     <string name="my_location">My location</string>
+    <string name="north_up">North up</string>
     <string name="refresh">Refresh</string>
     <string name="retry">Retry</string>
     <string name="map_attribution">© OpenStreetMap contributors</string>

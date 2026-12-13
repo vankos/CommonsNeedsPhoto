@@ -50,7 +50,10 @@ class ChunkedUploader(
             resumeStore.clear(resumeKey)
         }
 
-        val token = api.csrfToken()
+        // A stale token (badtoken) is refreshed once and the request repeated, so a
+        // session that MediaWiki rebuilt from a remembered login does not turn into
+        // a forced logout in the middle of an upload.
+        val csrf = CsrfTokenRetry(api.csrfToken()) { api.csrfToken() }
         val finalName = resume?.finalName?.takeIf { it.isNotBlank() }
             ?: api.uniqueFileName(fileName)
         var fileKey: String? = resume?.fileKey
@@ -68,15 +71,17 @@ class ChunkedUploader(
                 val chunk = plan.chunkAt(offset)
                     ?: throw CommonsApiException("stash-offset", "The upload offset is past the file end")
 
-                val result = api.stashChunk(
-                    file = file,
-                    fileName = fileName,
-                    offset = chunk.offset,
-                    length = chunk.length,
-                    fileKey = fileKey,
-                    token = token,
-                    onProgress = onProgress,
-                )
+                val result = csrf.run { token ->
+                    api.stashChunk(
+                        file = file,
+                        fileName = fileName,
+                        offset = chunk.offset,
+                        length = chunk.length,
+                        fileKey = fileKey,
+                        token = token,
+                        onProgress = onProgress,
+                    )
+                }
                 if (result.offset <= offset) {
                     throw CommonsApiException(
                         "stash-offset",
@@ -112,13 +117,15 @@ class ChunkedUploader(
             val completedKey = fileKey
                 ?: throw CommonsApiException("stashfailed", "Commons did not return a stash file key")
             onProgress(totalBytes, totalBytes)
-            val uploaded = api.publishFromStash(
-                fileName = finalName,
-                wikitext = wikitext,
-                comment = comment,
-                fileKey = completedKey,
-                token = token,
-            )
+            val uploaded = csrf.run { token ->
+                api.publishFromStash(
+                    fileName = finalName,
+                    wikitext = wikitext,
+                    comment = comment,
+                    fileKey = completedKey,
+                    token = token,
+                )
+            }
             // Keep the result until P18 is done, so a retry does not upload a duplicate file.
             resumeStore.savePublished(
                 PublishedUpload(

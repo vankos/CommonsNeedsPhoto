@@ -580,6 +580,13 @@ internal fun clientLoginFields(
     add("logintoken" to loginToken)
     add("uselang" to "en")
     if (code == null) {
+        // "Keep me logged in". Without it MediaWiki issues a session that the
+        // server expires within hours, so the app has to ask for the password
+        // again. Wikimedia keeps a remembered session for up to a year and can
+        // rebuild it from the long-lived ``*Token`` cookie after the server
+        // side session goes away. Only the first step sends it; the two-factor
+        // continuation reuses the request state stored in the login session.
+        add("rememberMe" to "1")
         add("loginreturnurl" to "https://commons.wikimedia.org/")
     } else {
         when (method) {

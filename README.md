@@ -185,8 +185,14 @@ Wikidata request in that one-request session.
 
 The app does **not** store the password. For a normal login the password is kept in memory only
 during the two-factor step, and the app keeps the Commons session cookies in an app-private
-preference file (`commons_session`) which is excluded from Android backups. When the session
-expires, log in again.
+preference file (`commons_session`) which is excluded from Android backups. The login sends
+`rememberMe=1` (`clientlogin` → “keep me logged in”), so Wikimedia issues a long-lived session
+instead of one that the server drops within hours: the app stays logged in across restarts and
+idle periods (up to a year on Wikimedia, which rebuilds the session from the remembered cookie),
+and the password is needed again only after a logout or when the remembered session itself has
+expired. Bot-password sessions are different: MediaWiki's bot-password session provider cannot
+be remembered, so a bot password has to be entered again when its session expires. The app cannot
+re-authenticate silently because it does not keep the password.
 
 The original Commons app uses the same `action=clientlogin` flow and stores the account in Android's
 `AccountManager`; this MVP deliberately keeps only the cookies. The bot-password path uses
@@ -222,6 +228,7 @@ app/src/main/java/com/example/commonsneedsphoto/
 │       ├── UploadChunks.kt        512 KB chunk plan, offsets, 6 h stash lifetime
 │       ├── UploadResume.kt        filekey + offset, published-but-P18-pending marker
 │       ├── ChunkedUploader.kt     stash/resume/publish orchestration
+│       ├── CsrfTokenRetry.kt      CSRF token refresh on badtoken
 │       ├── UploadWorker.kt        WorkManager worker, foreground notification, P18
 │       ├── UploadWork.kt          request, input/output keys, WorkInfo observation
 │       ├── UploadNotifications.kt progress and result notifications
@@ -327,9 +334,13 @@ rotation and is shown again when the user returns to the screen.
 
 The foreground notification uses the `dataSync` type; Android 13+ asks for `POST_NOTIFICATIONS`
 when Upload is tapped. If the permission is denied the upload still runs, but progress is visible
-only inside the app. A session error (`assertuserfailed`, `mustbeloggedin`, `notloggedin`,
-`badtoken`) clears the saved cookies, fails the work and shows “session expired”; after logging in
-again the same upload resumes from the saved stash position.
+only inside the app. A session error (`assertuserfailed`, `mustbeloggedin`, `notloggedin`) clears
+the saved cookies, fails the work and shows “session expired”; after logging in again the same
+upload resumes from the saved stash position. A `badtoken` is not a logout: it means the CSRF
+token no longer matches a session that MediaWiki may have just rebuilt from the remembered login,
+so the chunked uploader fetches a fresh token and repeats the same request once, keeping both the
+cookies and the saved stash. Only a token that is still rejected after that refresh is retried by
+the worker.
 
 ### Nearby query
 
@@ -405,6 +416,10 @@ User-Agent for osmdroid and should not be used for bulk tile downloads.
   pages” grant, the account has no Wikidata edit rights, or a network error), the file still stays
   on Commons and the success screen says that the point can return after a refresh. A Wikidata
   failure never rolls back the Commons upload.
+* A normal account stays logged in through Wikimedia's remembered session. A **bot password** is
+  not remembered by MediaWiki, so its Commons and Wikidata sessions still expire and the bot
+  password has to be entered again. The app does not keep the password, so there is no silent
+  re-login; use a normal account when the login should persist.
 * One photo at a time and one active upload. There is no contributions queue: closing the sheet
   while the work is still waiting for a network connection cancels it; once chunking has started
   the sheet cannot be closed, and closing the app leaves the work running with its notification.

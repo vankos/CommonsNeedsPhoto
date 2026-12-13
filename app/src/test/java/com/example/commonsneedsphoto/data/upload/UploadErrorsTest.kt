@@ -13,9 +13,18 @@ class UploadErrorsTest {
         assertTrue(UploadErrors.isSessionExpired("assertuserfailed"))
         assertTrue(UploadErrors.isSessionExpired("mustbeloggedin"))
         assertTrue(UploadErrors.isSessionExpired("notloggedin"))
-        assertTrue(UploadErrors.isSessionExpired("badtoken"))
         assertFalse(UploadErrors.isSessionExpired(null))
         assertFalse(UploadErrors.isSessionExpired("upload-failed"))
+    }
+
+    @Test
+    fun `a stale CSRF token is retried instead of logging the user out`() {
+        // badtoken means the token no longer matches the session, not that the
+        // remembered login is gone.
+        assertFalse(UploadErrors.isSessionExpired("badtoken"))
+        assertTrue(UploadErrors.isRetryable(CommonsApiException("badtoken", "stale token")))
+        // The stash is still usable, so the retry must not throw it away.
+        assertFalse(UploadErrors.shouldResetStash("badtoken"))
     }
 
     @Test

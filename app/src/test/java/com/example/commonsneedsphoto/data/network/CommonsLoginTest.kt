@@ -28,6 +28,9 @@ class CommonsLoginTest {
         assertEquals("secret", fields["password"])
         assertEquals(token, fields["logintoken"])
         assertEquals("https://commons.wikimedia.org/", fields["loginreturnurl"])
+        // Without this MediaWiki issues a short-lived session that makes the app
+        // ask for the password again after a few hours.
+        assertEquals("1", fields["rememberMe"])
         assertFalse(fields.containsKey("OATHToken"))
         assertFalse(fields.containsKey("logincontinue"))
     }
@@ -45,6 +48,9 @@ class CommonsLoginTest {
         assertEquals("123456", fields["OATHToken"])
         assertEquals("1", fields["logincontinue"])
         assertEquals(token, fields["logintoken"])
+        // The remember flag is collected in the first step; sending the field again
+        // in the continuation would not be part of the second step's request set.
+        assertFalse(fields.containsKey("rememberMe"))
         assertFalse(fields.containsKey("token"))
     }
 
@@ -60,6 +66,7 @@ class CommonsLoginTest {
 
         assertEquals("ABCD-1234", fields["token"])
         assertEquals("1", fields["logincontinue"])
+        assertFalse(fields.containsKey("rememberMe"))
         assertFalse(fields.containsKey("OATHToken"))
     }
 
